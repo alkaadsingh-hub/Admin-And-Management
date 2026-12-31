@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pymongo
+python-dotenv
+pydantic
+email-validator
+python-jose
+passlib
+argon2-cffi
