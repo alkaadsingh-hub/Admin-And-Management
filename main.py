@@ -48,16 +48,3 @@ def home():
     return {"message": "User Management API is running"}
 
 
-
-
-
-
-
-
-       
-
-
-
-
-
-
