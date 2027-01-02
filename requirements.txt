@@ -7,3 +7,5 @@ email-validator
 python-jose
 passlib
 argon2-cffi
+openpyxl
+python-multipart

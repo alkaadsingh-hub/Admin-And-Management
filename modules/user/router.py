@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 
 from modules.auth.dependencies import get_current_admin, get_current_user
 from modules.user import service
@@ -22,6 +22,15 @@ user_router = APIRouter(prefix="/user", tags=["User"])
 @admin_router.post("/add-user", status_code=201)
 def add_user(user_data: UserCreate, admin=Depends(get_current_admin)):
     return service.add_user(user_data)
+
+
+@admin_router.post("/bulk-add-users", status_code=201)
+async def bulk_add_users(
+    file: UploadFile = File(...),
+    admin=Depends(get_current_admin)
+):
+    file_bytes = await file.read()
+    return service.bulk_add_users(file_bytes, file.filename or "")
 
 
 @admin_router.get("/get-all-users")

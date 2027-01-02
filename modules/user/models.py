@@ -1,12 +1,19 @@
 from bson import ObjectId
 
 
-def user_document(name: str, email: str, password: str, role: str = "user") -> dict:
+def user_document(
+    name: str,
+    email: str,
+    password: str,
+    role: str = "user",
+    must_change_password: bool = False,
+) -> dict:
     return {
         "name": name,
         "email": email,
         "password": password,
-        "role": role
+        "role": role,
+        "must_change_password": must_change_password
     }
 
 
@@ -23,7 +30,8 @@ def user_response(user: dict) -> dict:
         "id": str(user["_id"]),
         "name": user["name"],
         "email": user["email"],
-        "role": user["role"]
+        "role": user["role"],
+        "must_change_password": user.get("must_change_password", False)
     }
 
 
@@ -34,3 +42,7 @@ def post_response(post: dict) -> dict:
         "description": post["description"],
         "user_id": str(post["user_id"])
     }
+
+
+
+

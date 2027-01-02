@@ -1,5 +1,7 @@
 import hashlib
 import hmac
+import logging
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -13,6 +15,18 @@ from modules.auth.schemas import (
     ResetPasswordRequest,
     VerifyOTPRequest,
 )
+
+
+logger = logging.getLogger("uvicorn.error")
+
+
+def _find_user_by_email(email: str):
+    user = users_collection.find_one({"email": email})
+    if user is not None:
+        return user
+    return users_collection.find_one(
+        {"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}}
+    )
 
 
 def hash_reset_value(value: str, salt: str) -> str:
@@ -38,8 +52,8 @@ def login_user(username: str, password: str) -> dict:
 
 
 def request_password_reset(data: ForgotPasswordRequest) -> dict:
-    email = data.email.lower()
-    user = users_collection.find_one({"email": email})
+    email = data.email.strip().lower()
+    user = _find_user_by_email(email)
 
     # Use the same response whether the account exists or not.
     response = {
@@ -47,6 +61,7 @@ def request_password_reset(data: ForgotPasswordRequest) -> dict:
     }
 
     if user is None:
+        logger.warning("Password reset skipped: no user found for %s", email)
         return response
 
     otp = f"{secrets.randbelow(1000000):06d}"
@@ -76,22 +91,35 @@ def request_password_reset(data: ForgotPasswordRequest) -> dict:
     try:
         send_otp_email(email, otp)
     except Exception:
+        logger.exception("Failed to send OTP email to %s", email)
         password_resets_collection.delete_one({"email": email})
         raise HTTPException(
             status_code=503,
             detail="Unable to send OTP email. Please try again later."
         )
 
+    logger.info("OTP email sent successfully to %s", email)
     return response
 
 
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def verify_otp(data: VerifyOTPRequest) -> dict:
-    email = data.email.lower()
+    email = data.email.strip().lower()
     otp = data.otp
 
     reset_data = password_resets_collection.find_one({"email": email})
 
-    if reset_data is None:
+    if (
+        reset_data is None
+        or reset_data.get("verified")
+        or "otp_hash" not in reset_data
+        or "salt" not in reset_data
+    ):
         raise HTTPException(
             status_code=400,
             detail="Invalid or expired OTP"
@@ -99,7 +127,7 @@ def verify_otp(data: VerifyOTPRequest) -> dict:
 
     now = datetime.now(timezone.utc)
 
-    if reset_data["expires_at"] <= now:
+    if _ensure_utc(reset_data["expires_at"]) <= now:
         raise HTTPException(
             status_code=400,
             detail="OTP has expired"
@@ -151,14 +179,18 @@ def verify_otp(data: VerifyOTPRequest) -> dict:
 
 
 def reset_password(data: ResetPasswordRequest) -> dict:
-    email = data.email.lower()
+    email = data.email.strip().lower()
     reset_token = data.reset_token
 
     reset_data = password_resets_collection.find_one(
         {"email": email, "verified": True}
     )
 
-    if reset_data is None:
+    if (
+        reset_data is None
+        or "reset_token_hash" not in reset_data
+        or "reset_token_salt" not in reset_data
+    ):
         raise HTTPException(
             status_code=400,
             detail="Invalid or expired reset token"
@@ -166,7 +198,7 @@ def reset_password(data: ResetPasswordRequest) -> dict:
 
     now = datetime.now(timezone.utc)
 
-    if reset_data["expires_at"] <= now:
+    if _ensure_utc(reset_data["expires_at"]) <= now:
         raise HTTPException(
             status_code=400,
             detail="Reset token has expired"
@@ -181,6 +213,13 @@ def reset_password(data: ResetPasswordRequest) -> dict:
         )
 
     new_hashed_password = hash_password(data.new_password)
+
+    user = _find_user_by_email(email)
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
 
     consumed = password_resets_collection.find_one_and_delete(
         {
@@ -198,7 +237,7 @@ def reset_password(data: ResetPasswordRequest) -> dict:
         )
 
     result = users_collection.update_one(
-        {"email": email},
+        {"_id": user["_id"]},
         {"$set": {"password": new_hashed_password}}
     )
 

@@ -33,7 +33,6 @@ async def lifespan(app: FastAPI):
 
     yield
 
-
 app = FastAPI(
     title="User Management Backend",
     lifespan=lifespan
@@ -46,5 +45,6 @@ app.include_router(user_router)
 @app.get("/")
 def home():
     return {"message": "User Management API is running"}
+
 
 

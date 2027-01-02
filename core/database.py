@@ -20,7 +20,8 @@ if not DATABASE_NAME:
 client = MongoClient(
     MONGODB_URL,
     tlsCAFile=certifi.where(),
-    serverSelectionTimeoutMS=10000
+    serverSelectionTimeoutMS=10000,
+    tz_aware=True
 )
 
 database = client[DATABASE_NAME]
